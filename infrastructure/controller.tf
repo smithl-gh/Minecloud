@@ -357,8 +357,8 @@ resource "aws_sqs_queue_policy" "scheduler_dlq" {
 }
 
 resource "aws_scheduler_schedule" "nightly_stop" {
-  name                = "${var.project_name}-nightly-stop"
-  description         = "Independent cost failsafe; stops only the Minecraft instance configured in Lambda"
+  name                         = "${var.project_name}-nightly-stop"
+  description                  = "Independent cost failsafe; stops only the Minecraft instance configured in Lambda"
   schedule_expression          = var.nightly_stop_schedule
   schedule_expression_timezone = var.nightly_stop_timezone
 

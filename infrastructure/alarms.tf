@@ -7,8 +7,8 @@ resource "aws_sns_topic" "egress_alerts" {
 
 data "aws_iam_policy_document" "egress_alerts_publish" {
   statement {
-    sid       = "AllowCloudWatchAlarmsToPublish"
-    effect    = "Allow"
+    sid    = "AllowCloudWatchAlarmsToPublish"
+    effect = "Allow"
     principals {
       type        = "Service"
       identifiers = ["cloudwatch.amazonaws.com"]
@@ -24,7 +24,7 @@ data "aws_iam_policy_document" "egress_alerts_publish" {
 }
 
 resource "aws_sns_topic_policy" "egress_alerts" {
-  arn   = aws_sns_topic.egress_alerts.arn
+  arn    = aws_sns_topic.egress_alerts.arn
   policy = data.aws_iam_policy_document.egress_alerts_publish.json
 }
 
