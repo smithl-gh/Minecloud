@@ -104,3 +104,7 @@ For a CurseForge server pack:
 - Keep `terraform.tfstate` and `.env` private; the repo is safe for source control with these git-ignored.
 - A budget alert is not a spending cap—set a real spend limit in your AWS account settings.
 - `terraform destroy` deletes the EC2 root disk; the S3 backup bucket is retained and must be removed deliberately.
+
+## License
+
+[MIT](LICENSE).
