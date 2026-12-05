@@ -1,6 +1,10 @@
 # Confirm this under AWS Settings > View all projects > Overview > Additional Info > Region.
 aws_region = "replace-with-your-selected-region"
 
+# Any AZ in your region; if capacity errors occur on launch, pick another.
+subnet_az = "a"
+# subnet_az = "b"  # e.g. eu-north-1b, us-east-1b
+
 # Discord Developer Portal > your application > General Information.
 discord_public_key = "replace-with-64-character-hex-public-key"
 discord_guild_id   = "replace-with-your-discord-server-id"
