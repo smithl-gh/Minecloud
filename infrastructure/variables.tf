@@ -74,6 +74,12 @@ variable "minecraft_memory" {
   default     = "3G"
 }
 
+variable "max_players" {
+  description = "Server max-players setting; overrides the pack's own server.properties."
+  type        = number
+  default     = 10
+}
+
 variable "minecraft_whitelist" {
   description = "Optional Java usernames added to the whitelist on startup."
   type        = list(string)

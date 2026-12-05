@@ -23,6 +23,7 @@ root_volume_size   = 30
 minecraft_image    = "itzg/minecraft-server:java25"
 minecraft_version  = "26.3"
 minecraft_memory   = "3G"
+max_players        = 10   # env overrides the pack's own server.properties
 
 # Optional: abnormal-egress CloudWatch alarm (confirm the SNS email after apply).
 # egress_alarm_email = "you@example.com"

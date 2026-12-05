@@ -36,7 +36,9 @@ if ! docker exec "$CONTAINER" rcon-cli save-all flush >/dev/null 2>&1; then
   exit 0
 fi
 
-PLAYERS=$(docker exec "$CONTAINER" rcon-cli list 2>/dev/null | sed -nE 's/.*There are ([0-9]+) of a max.*/\1/p' | head -n1)
+# Matches both "There are 0 of a max of 6 players online:" (vanilla, modern)
+# and "There are 0/6 players online:" (Forge 1.12.2 / RLCraft).
+PLAYERS=$(docker exec "$CONTAINER" rcon-cli list 2>/dev/null | sed -nE 's/.*There are ([0-9]+)( of a max|\/[0-9]+).*/\1/p' | head -n1)
 if [ -z "$PLAYERS" ]; then
   exit 0
 fi

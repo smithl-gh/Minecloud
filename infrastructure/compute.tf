@@ -108,6 +108,7 @@ resource "aws_instance" "minecraft" {
     minecraft_image           = var.minecraft_image
     minecraft_version         = var.minecraft_version
     minecraft_memory          = var.minecraft_memory
+    max_players               = var.max_players
     minecraft_whitelist       = join(",", var.minecraft_whitelist)
     enable_whitelist          = length(var.minecraft_whitelist) > 0
     pack_mode                 = var.pack_mode
