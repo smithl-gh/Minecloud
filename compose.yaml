@@ -1,0 +1,23 @@
+services:
+  minecraft:
+    image: ${MC_IMAGE:-itzg/minecraft-server:java25}
+    container_name: minecloud-local
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+    ports:
+      - "25565:25565"
+    environment:
+      EULA: ${EULA:-FALSE}
+      TYPE: VANILLA
+      VERSION: ${MC_VERSION:-26.3}
+      MEMORY: ${MEMORY:-3G}
+      MAX_PLAYERS: ${MAX_PLAYERS:-6}
+      VIEW_DISTANCE: ${VIEW_DISTANCE:-8}
+      SIMULATION_DISTANCE: ${SIMULATION_DISTANCE:-6}
+      ENABLE_RCON: "true"
+      RCON_PASSWORD: ${RCON_PASSWORD:?Set RCON_PASSWORD in .env}
+      TZ: ${TZ:-UTC}
+    volumes:
+      - ./local-data:/data
+    stop_grace_period: 90s

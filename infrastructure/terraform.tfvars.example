@@ -1,0 +1,49 @@
+# Confirm this under AWS Settings > View all projects > Overview > Additional Info > Region.
+aws_region = "replace-with-your-selected-region"
+
+# Discord Developer Portal > your application > General Information.
+discord_public_key = "replace-with-64-character-hex-public-key"
+discord_guild_id   = "replace-with-your-discord-server-id"
+allowed_discord_user_ids = ["replace-with-your-discord-user-id"]
+
+# Optional: use Java usernames to enable the Minecraft whitelist immediately.
+minecraft_whitelist = []
+
+# Empty is safest: players add individual /32 rules using /minecraft ip_add.
+allowed_minecraft_cidrs = []
+
+# Optional: apply a 25 USD gross-usage budget alert, not a spending cap.
+# budget_email = "you@example.com"
+# monthly_budget_usd = 25
+
+# Later, change these together for an x86 instance or a larger pack.
+instance_type      = "t4g.medium"
+ami_architecture   = "arm64"
+root_volume_size   = 30
+minecraft_image    = "itzg/minecraft-server:java25"
+minecraft_version  = "26.3"
+minecraft_memory   = "3G"
+
+# Optional: abnormal-egress CloudWatch alarm (confirm the SNS email after apply).
+# egress_alarm_email = "you@example.com"
+
+idle_shutdown_minutes   = 20
+maximum_session_minutes = 360
+backup_retention_days   = 30
+
+# --- Pack switching -------------------------------------------------------
+# Vanilla (default):
+pack_mode = "vanilla"
+#
+# RLCraft (Minecraft 1.12.2, Forge, Java 8, needs 8+ GB RAM):
+# 1. Download the "RLCraft Server Pack" zip from CurseForge.
+# 2. aws s3 cp .\Downloads\RLCraft-Server-v2.9.3.zip s3://<backup-bucket>/packs/
+# 3. Uncomment the block below, filling in your bucket name:
+#
+# pack_mode                = "server-pack"
+# pack_server_zip_uri      = "s3://<backup-bucket>/packs/RLCraft-Server-v2.9.3.zip"
+# minecraft_image          = "itzg/minecraft-server:java8"
+# minecraft_version        = "1.12.2"
+# minecraft_memory         = "6G"
+# instance_type            = "t4g.xlarge"
+# root_volume_size         = 60

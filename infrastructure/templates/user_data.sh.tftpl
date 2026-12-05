@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+exec > >(tee /var/log/minecloud-bootstrap.log | logger -t minecloud-bootstrap -s 2>/dev/console) 2>&1
+
+REGION='${aws_region}'
+date +%s > /run/minecloud-booted-at
+dnf install -y docker jq unzip rsync
+if ! command -v aws >/dev/null 2>&1; then
+  dnf install -y awscli-2
+fi
+systemctl enable --now docker
+
+mkdir -p /opt/minecraft/data
+chmod 750 /opt/minecraft/data
+
+RCON_PASSWORD=$(aws ssm get-parameter --region "$REGION" --with-decryption --name '${rcon_parameter_name}' --query 'Parameter.Value' --output text)
+WHITELIST_PARAM_VALUE=$(aws ssm get-parameter --region "$REGION" --name '${whitelist_parameter}' --query 'Parameter.Value' --output text 2>/dev/null || true)
+if [ -z "$WHITELIST_PARAM_VALUE" ] || [ "$WHITELIST_PARAM_VALUE" = "None" ]; then
+  WHITELIST_PARAM_VALUE='${minecraft_whitelist}'
+fi
+cat > /opt/minecraft/minecraft.env <<EOF
+EULA=TRUE
+%{ if pack_mode == "server-pack" ~}
+TYPE=FORGE
+%{ else ~}
+TYPE=VANILLA
+%{ endif ~}
+VERSION=${minecraft_version}
+MEMORY=${minecraft_memory}
+MAX_PLAYERS=6
+VIEW_DISTANCE=8
+SIMULATION_DISTANCE=6
+ENABLE_RCON=true
+RCON_PASSWORD=$RCON_PASSWORD
+ENABLE_WHITELIST=true
+WHITELIST=$WHITELIST_PARAM_VALUE
+TZ=UTC
+EOF
+chmod 600 /opt/minecraft/minecraft.env
+
+%{ if pack_mode == "server-pack" ~}
+# Unpack the modpack server files into the data directory. The zip was
+# uploaded by the owner (e.g. the RLCraft Server Pack from CurseForge).
+PACK_ZIP='${pack_server_zip_uri}'
+mkdir -p /opt/minecraft/pack-staging
+aws s3 cp --only-show-errors "$PACK_ZIP" /opt/minecraft/pack-staging/pack.zip
+unzip -oq /opt/minecraft/pack-staging/pack.zip -d /opt/minecraft/pack-staging/unpacked
+# Flatten a single nested directory if the zip has one.
+INNER=$(find /opt/minecraft/pack-staging/unpacked -mindepth 1 -maxdepth 1 -type d)
+INNER_COUNT=$(find /opt/minecraft/pack-staging/unpacked -mindepth 1 -maxdepth 1 | wc -l)
+if [ "$INNER_COUNT" = "1" ] && [ -d "$INNER" ]; then
+  SRC_DIR="$INNER"
+else
+  SRC_DIR="/opt/minecraft/pack-staging/unpacked"
+fi
+# Keep our EULA and service entry points; take the pack's mods, config, etc.
+rsync -a --exclude='eula.txt' --exclude='start*' --exclude='run*' --exclude='server-setup*' "$SRC_DIR/" /opt/minecraft/data/
+rm -rf /opt/minecraft/pack-staging
+%{ endif ~}
+
+cat > /usr/local/bin/mc-backup <<'EOF_BACKUP'
+${mc_backup_script}
+EOF_BACKUP
+chmod 750 /usr/local/bin/mc-backup
+
+cat > /usr/local/bin/mc-idle-check <<'EOF_IDLE'
+${mc_idle_script}
+EOF_IDLE
+chmod 750 /usr/local/bin/mc-idle-check
+
+cat > /usr/local/bin/mc-restore <<'EOF_RESTORE'
+${mc_restore_script}
+EOF_RESTORE
+chmod 750 /usr/local/bin/mc-restore
+
+cat > /usr/local/bin/mc-extend <<'EOF_EXTEND'
+#!/usr/bin/env bash
+set -eu
+NOW=$(date +%s)
+echo "$NOW" > /run/minecloud-idle-since
+EOF_EXTEND
+chmod 750 /usr/local/bin/mc-extend
+
+cat > /etc/systemd/system/minecloud-restore.service <<'EOF_RESTORE_SERVICE'
+[Unit]
+Description=Minecloud pending world restore (runs before Minecraft)
+After=network-online.target
+Before=minecraft.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/mc-restore
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target
+EOF_RESTORE_SERVICE
+
+cat > /etc/systemd/system/minecraft.service <<'EOF_SERVICE'
+[Unit]
+Description=Minecloud Minecraft server
+After=network-online.target docker.service minecloud-restore.service
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+TimeoutStartSec=300
+TimeoutStopSec=300
+Restart=on-failure
+RestartSec=15
+ExecStartPre=-/usr/bin/docker rm -f minecloud
+ExecStartPre=/usr/bin/mkdir -p /opt/minecraft/data
+ExecStart=/usr/bin/docker run --name minecloud --rm --env-file /opt/minecraft/minecraft.env -p 25565:25565 -v /opt/minecraft/data:/data ${minecraft_image}
+ExecStop=-/usr/bin/docker exec minecloud rcon-cli save-all flush
+ExecStop=-/usr/bin/docker stop --time 90 minecloud
+ExecStopPost=-/usr/local/bin/mc-backup
+ExecStopPost=-/usr/bin/rm -f /run/minecloud-idle-since
+
+[Install]
+WantedBy=multi-user.target
+EOF_SERVICE
+
+cat > /etc/systemd/system/minecloud-autostop.service <<'EOF_AUTOSTOP_SERVICE'
+[Unit]
+Description=Minecloud idle and maximum-session guard
+After=minecraft.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/mc-idle-check
+EOF_AUTOSTOP_SERVICE
+
+cat > /etc/systemd/system/minecloud-autostop.timer <<'EOF_AUTOSTOP_TIMER'
+[Unit]
+Description=Check Minecraft player count every two minutes
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=2min
+RandomizedDelaySec=15sec
+Persistent=true
+Unit=minecloud-autostop.service
+
+[Install]
+WantedBy=timers.target
+EOF_AUTOSTOP_TIMER
+
+systemctl daemon-reload
+systemctl enable --now minecloud-restore.service minecraft.service minecloud-autostop.timer

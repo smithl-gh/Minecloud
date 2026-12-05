@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+REGION='${aws_region}'
+BUCKET='${backup_bucket}'
+PARAM='${pending_restore_parameter}'
+DATA_DIR=/opt/minecraft/data
+LOG_TAG=minecloud-restore
+STAGING=$(mktemp -d /var/tmp/minecloud-restore-XXXXXX)
+
+clear_pending() {
+  aws ssm delete-parameter --region "$REGION" --name "$PARAM" >/dev/null 2>&1 || true
+  rm -rf "$STAGING"
+}
+
+TS=$(aws ssm get-parameter --region "$REGION" --name "$PARAM" --query 'Parameter.Value' --output text 2>/dev/null || true)
+case "$TS" in ""|None|none) rm -rf "$STAGING"; exit 0 ;; esac
+
+if ! [[ "$TS" =~ ^[0-9]{8}T[0-9]{6}Z$ ]]; then
+  echo "Invalid pending restore id '$TS'; ignoring and clearing it" | systemd-cat -t "$LOG_TAG"
+  clear_pending
+  exit 1
+fi
+
+SRC="s3://$BUCKET/backups/$TS/world.tar.gz"
+echo "Downloading $SRC" | systemd-cat -t "$LOG_TAG"
+
+if ! aws s3 cp --only-show-errors "$SRC" "$STAGING/world.tar.gz" || [ ! -s "$STAGING/world.tar.gz" ]; then
+  echo "Restore download failed or empty; keeping the current world and clearing the pending restore" | systemd-cat -t "$LOG_TAG"
+  clear_pending
+  exit 1
+fi
+
+if ! tar -tzf "$STAGING/world.tar.gz" >/dev/null 2>&1; then
+  echo "Backup archive failed verification; keeping the current world and clearing the pending restore" | systemd-cat -t "$LOG_TAG"
+  clear_pending
+  exit 1
+fi
+
+tar -xzf "$STAGING/world.tar.gz" -C "$STAGING"
+if [ ! -d "$STAGING/world" ]; then
+  echo "Backup does not contain a world directory; aborting restore" | systemd-cat -t "$LOG_TAG"
+  clear_pending
+  exit 1
+fi
+
+# Safety backup of the current world before anything is deleted. If this
+# upload fails, abort: never destroy the only copy.
+if ! /usr/local/bin/mc-backup; then
+  echo "Safety backup failed; aborting restore to avoid data loss" | systemd-cat -t "$LOG_TAG"
+  clear_pending
+  exit 1
+fi
+
+echo "Replacing server data with backup $TS" | systemd-cat -t "$LOG_TAG"
+find "$DATA_DIR" -mindepth 1 -delete
+cp -a "$STAGING/." "$DATA_DIR/"
+clear_pending
+echo "Restore of $TS complete" | systemd-cat -t "$LOG_TAG"

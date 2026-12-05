@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+DATA_DIR=/opt/minecraft/data
+CONTAINER=minecloud
+BUCKET='${backup_bucket}'
+TIMESTAMP=$(date -u +%Y%m%dT%H%M%SZ)
+ARCHIVE=$(mktemp /var/tmp/minecloud-backup-XXXXXX.tar.gz)
+PREFIX=backups/$TIMESTAMP
+RESTORE_SAVE=false
+
+cleanup() {
+  if [ "$RESTORE_SAVE" = true ]; then
+    docker exec "$CONTAINER" rcon-cli save-on || true
+  fi
+  rm -f "$ARCHIVE"
+}
+trap cleanup EXIT
+
+mkdir -p "$DATA_DIR"
+
+if [ "$(docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null || true)" = true ]; then
+  echo "Flushing and pausing world saves"
+  docker exec "$CONTAINER" rcon-cli save-all flush
+  docker exec "$CONTAINER" rcon-cli save-off
+  RESTORE_SAVE=true
+fi
+
+tar \
+  --exclude='./logs' \
+  --exclude='./crash-reports' \
+  --exclude='./.cache' \
+  -C "$DATA_DIR" \
+  -czf "$ARCHIVE" .
+
+aws s3 cp --only-show-errors "$ARCHIVE" "s3://$BUCKET/$PREFIX/world.tar.gz"
+printf '%s\n' "$TIMESTAMP" | aws s3 cp --only-show-errors - "s3://$BUCKET/$PREFIX/created-at.txt"
+echo "Backup uploaded to s3://$BUCKET/$PREFIX/world.tar.gz"

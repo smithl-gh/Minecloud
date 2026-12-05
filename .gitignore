@@ -1,0 +1,13 @@
+.env
+*.env
+!.env.example
+local-data/
+node_modules/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.plan
+infrastructure/build/
+infrastructure/*.tfvars
+!infrastructure/*.tfvars.example
+.DS_Store

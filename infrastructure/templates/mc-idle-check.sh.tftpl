@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -u
+
+CONTAINER=minecloud
+IDLE_FILE=/run/minecloud-idle-since
+BOOT_FILE=/run/minecloud-booted-at
+IDLE_SECONDS=$((${idle_minutes} * 60))
+MAX_SECONDS=$((${maximum_session_minutes} * 60))
+NOW=$(date +%s)
+
+stop_host() {
+  REASON=$1
+  echo "$REASON; backing up and stopping" | systemd-cat -t minecloud-autostop
+  # A backup failure must never keep billable compute running.
+  if ! /usr/local/bin/mc-backup; then
+    echo "Backup failed; continuing with cost-control shutdown" | systemd-cat -t minecloud-autostop
+  fi
+  /usr/sbin/poweroff
+  exit 0
+}
+
+# Enforce an absolute EC2 lifetime even if Docker, Minecraft, mods or RCON are broken.
+if [ ! -s "$BOOT_FILE" ]; then
+  echo "$NOW" > "$BOOT_FILE"
+fi
+BOOT_TIME=$(cat "$BOOT_FILE")
+if [ $((NOW - BOOT_TIME)) -ge "$MAX_SECONDS" ]; then
+  stop_host "Maximum host lifetime reached"
+fi
+
+if [ "$(docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null || true)" != true ]; then
+  exit 0
+fi
+
+if ! docker exec "$CONTAINER" rcon-cli save-all flush >/dev/null 2>&1; then
+  exit 0
+fi
+
+PLAYERS=$(docker exec "$CONTAINER" rcon-cli list 2>/dev/null | sed -nE 's/.*There are ([0-9]+) of a max.*/\1/p' | head -n1)
+if [ -z "$PLAYERS" ]; then
+  exit 0
+fi
+
+if [ "$PLAYERS" -gt 0 ]; then
+  echo "$NOW" > "$IDLE_FILE"
+  exit 0
+fi
+
+if [ ! -s "$IDLE_FILE" ]; then
+  echo "$NOW" > "$IDLE_FILE"
+  exit 0
+fi
+
+IDLE_START=$(cat "$IDLE_FILE")
+if [ $((NOW - IDLE_START)) -ge "$IDLE_SECONDS" ]; then
+  stop_host "No players for ${idle_minutes} minutes"
+fi
